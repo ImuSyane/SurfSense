@@ -1,4 +1,4 @@
-import { mkdirSync, rmSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs"
 import { join } from "node:path"
 import { pathToFileURL } from "node:url"
 
@@ -20,6 +20,7 @@ import {
   nameDevBuild,
 } from "./dev-app-identity.ts"
 import { dataDirs } from "./data-dir.ts"
+import { probeExistingApi } from "./existing-api.ts"
 import { managedOriginalPath } from "./document-files.ts"
 import { printInHiddenWindow } from "./docx-snapshot/print-in-hidden-window.ts"
 import { serveDocxSnapshots } from "./docx-snapshot/serve-snapshots.ts"
@@ -74,13 +75,14 @@ const PACKAGED_PAGE = join(
   "dist",
   "index.html"
 )
+const USE_BUILT_SPA = app.isPackaged || process.env.SURFSENSE_USE_BUILT_SPA === "1"
 
 function openAllowedExternal(url: string): void {
   const allowed = allowedExternalUrl(url)
   if (allowed) void shell.openExternal(allowed)
 }
 
-nameDevBuild()
+if (!USE_BUILT_SPA) nameDevBuild()
 
 const DIRS = dataDirs({
   packaged: app.isPackaged,
@@ -171,9 +173,13 @@ function bootContext({ storage, modelsUnavailable }: SettledStorage): BootContex
           modelStorageUnavailable: true,
         }
       : storage.modelsMoved && { modelStorageDir: storage.modelsRoot }),
-    secret: loadSecret(join(app.getPath("userData"), "secret.bin"), safeStorage, (line) =>
-      warnMain(sessionLog, line)
-    ),
+      secret:
+        process.env.SURFSENSE_LOCAL_SECRET ||
+        (existsSync(join(storage.dataRoot, "secret"))
+          ? readFileSync(join(storage.dataRoot, "secret"), "utf8").trim()
+          : loadSecret(join(app.getPath("userData"), "secret.bin"), safeStorage, (line) =>
+              warnMain(sessionLog, line)
+            )),
     // Packaged: bundled embedding, voice, and parser packs. Dev: same staging dir.
     modelsDir: packaged
       ? join(resources, "models")
@@ -432,7 +438,7 @@ function createWindow(apiUrl: string): void {
     win.show()
   })
 
-  if (app.isPackaged) {
+  if (USE_BUILT_SPA) {
     void win.loadFile(PACKAGED_PAGE)
   } else {
     void win.loadURL(DEV_RENDERER_URL)
@@ -460,8 +466,10 @@ const shutdown = stopOnce(async () => {
   stopSidecarWatchers?.()
   stopPrivacyChoices?.()
   stopDocxSnapshots?.()
-  withdrawApiUrl(FIXED_DIR)
-  if (sidecars) await stopAll(sidecars)
+  if (sidecars) {
+    withdrawApiUrl(FIXED_DIR)
+    await stopAll(sidecars)
+  }
 })
 
 function denyAppWindows(contents: Electron.WebContents): void {
@@ -518,26 +526,34 @@ function main(): void {
         return
       }
       await removeInterruptedCopy(FIXED_DIR)
-      const boot = await bootSidecars(bootContext(settled), onSidecarCrash)
-      apiUrl = boot.apiUrl
-      sidecars = boot.sidecars
-      stopSidecarWatchers = boot.stopWatching
-      serveWordPreviews(boot.ctx)
-      await boot.waitHealthy()
-      // At the fixed folder: `surfsense-plugins` looks for it before knowing of any move.
-      announceApiUrl(FIXED_DIR, boot.apiUrl)
+      const existingApiUrl = await probeExistingApi(settled.storage.dataRoot)
+      let activeDataDir = settled.storage.dataRoot
+      if (existingApiUrl !== null) {
+        apiUrl = existingApiUrl
+      } else {
+        const boot = await bootSidecars(bootContext(settled), onSidecarCrash)
+        apiUrl = boot.apiUrl
+        activeDataDir = boot.dataDir
+        sidecars = boot.sidecars
+        stopSidecarWatchers = boot.stopWatching
+        serveWordPreviews(boot.ctx)
+        await boot.waitHealthy()
+        // At the fixed folder: `surfsense-plugins` looks for it before knowing of any move.
+        announceApiUrl(FIXED_DIR, boot.apiUrl)
+      }
+      const liveApiUrl = apiUrl
       // Only now: this start has proved the new folder works.
       void removeOldCopies(FIXED_DIR).catch((error: unknown) => {
         warnMain(sessionLog, `failed to remove the old copies: ${String(error)}`)
       })
-      registerDocumentHandlers(boot.dataDir)
+      registerDocumentHandlers(activeDataDir)
       registerLocaleHandlers({
         isTrusted: (sender) =>
           mainWindow !== null && sender === mainWindow.webContents,
       })
       registerAboutHandlers()
       registerDataFolderHandlers({
-        dataDir: boot.dataDir,
+        dataDir: activeDataDir,
         isTrusted: (sender) =>
           mainWindow !== null && sender === mainWindow.webContents,
       })
@@ -576,7 +592,7 @@ function main(): void {
           mainWindow !== null && sender === mainWindow.webContents,
       })
       registerStartupFrameHandlers({
-        dataDir: boot.dataDir,
+        dataDir: activeDataDir,
         isTrusted: (sender) =>
           mainWindow !== null && sender === mainWindow.webContents,
       })
@@ -591,15 +607,15 @@ function main(): void {
         },
       })
       installMenu()
-      createWindow(boot.apiUrl)
+      createWindow(liveApiUrl)
       // Automatic checks are off until the user turns them on. Check now works
       // either way, unless an admin policy turns updates off.
       stopPrivacyChoices = startPrivacyChoices({
-        apiUrl: boot.apiUrl,
+        apiUrl: liveApiUrl,
         mainWindow: () => mainWindow,
       }).stop
       app.on("activate", () => {
-        if (mainWindow === null) createWindow(boot.apiUrl)
+        if (mainWindow === null) createWindow(liveApiUrl)
       })
     })
     .catch((err: unknown) => {
@@ -639,7 +655,7 @@ app.commandLine.appendSwitch(
 // Also before whenReady(): the default session is created with the app.
 refuseSpellcheckDownloads(app)
 installPermissionHandlers(app, {
-  appPage: app.isPackaged
+  appPage: USE_BUILT_SPA
     ? pathToFileURL(PACKAGED_PAGE)
     : new URL(DEV_RENDERER_URL),
   isMainWindow: (contents) =>

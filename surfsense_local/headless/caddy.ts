@@ -28,6 +28,12 @@ export function caddySpec(options: {
       SURFSENSE_FRONTEND_DIR: options.frontendDir,
       // Asked about every request (forward_auth), and serves the app's /access/*.
       SURFSENSE_ACCESS_PORT: String(options.accessPort),
+      ...(process.env.SURFSENSE_LISTEN && {
+        SURFSENSE_LISTEN: process.env.SURFSENSE_LISTEN,
+      }),
+      ...(process.env.SURFSENSE_FRP_PORT && {
+        SURFSENSE_FRP_PORT: process.env.SURFSENSE_FRP_PORT,
+      }),
       ...options.env,
     },
   }

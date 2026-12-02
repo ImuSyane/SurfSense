@@ -7,7 +7,12 @@
 	auto_https off
 }
 
-:80 {
+{$SURFSENSE_LISTEN::80} {
 	# In order, as written: the access check runs before any route.
+	import routes.caddy
+}
+
+http://:{$SURFSENSE_FRP_PORT:8502} {
+	bind 127.0.0.1
 	import routes.caddy
 }

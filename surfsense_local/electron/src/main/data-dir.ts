@@ -27,6 +27,9 @@ export function dataDirs(options: {
   if (packaged && common && isOwnSnap(env, execPath)) {
     return { data: posix.join(common, ".surfsense"), temp: posix.join(common, "tmp") }
   }
+  if (env.SURFSENSE_LOCAL_DATA_DIR) {
+    return { data: env.SURFSENSE_LOCAL_DATA_DIR, temp: null }
+  }
   // Dev keeps its own dir so testing never leaks into the real install's ~/.surfsense.
   return { data: join(home, packaged ? ".surfsense" : ".surfsense-dev"), temp: null }
 }

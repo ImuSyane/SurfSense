@@ -2,6 +2,9 @@
 import { join } from "node:path"
 
 export function containerEnv(dataDir: string): Record<string, string> {
+  if (process.env.SURFSENSE_HOST_NATIVE === "1") {
+    return { HOME: process.env.HOME || join(dataDir, "home") }
+  }
   return {
     // The bundled models are in the image; nothing downloads them at run time.
     HF_HUB_OFFLINE: "1",
