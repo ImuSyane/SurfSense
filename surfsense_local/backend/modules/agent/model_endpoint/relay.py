@@ -16,6 +16,7 @@ import httpx
 from fastapi import Response
 from fastapi.responses import StreamingResponse
 
+from modules.agent.model_endpoint.chat_stream_normalizer import ChatStreamNormalizer
 from modules.agent.model_endpoint.error_replies import as_error_body, error_reply
 from modules.agent.model_endpoint.model_address import ModelAddress
 from modules.llm.providers.openai_responses.stream_endings import ENDINGS
@@ -142,16 +143,26 @@ async def _frames(
     the route's provider expects."""
     ended = False
     lines = Lines()
+    normalizer = ChatStreamNormalizer() if wire is CHAT_COMPLETIONS else None
     try:
         async for piece in whole_lines(reply.aiter_bytes()):
             # Only the last piece can lack a line feed; its line is ended too.
             if not piece.endswith(b"\n"):
                 piece += b"\n"
-            # Read only to see the end coming: opencode gets the bytes as sent.
-            ended = ended or any(
-                map(wire.ends, lines.feed(piece.decode(errors="replace")))
-            )
-            yield piece
+            decoded_text = piece.decode(errors="replace")
+            decoded = lines.feed(decoded_text)
+            if normalizer is not None and normalizer.needs_rewrite(decoded_text):
+                for raw_line in decoded:
+                    for frame in normalizer.feed_line(raw_line):
+                        ended = ended or wire.ends(frame.strip())
+                        yield frame.encode()
+            else:
+                # Read only to see the end coming: opencode gets the bytes as sent.
+                ended = ended or any(map(wire.ends, decoded))
+                yield piece
+        if normalizer is not None and not ended:
+            for frame in normalizer.flush():
+                yield frame.encode()
     except httpx.HTTPError as failure:
         broke = _sse(wire.failure(f"the model stopped answering: {_reason(failure)}"))
         ended = ended or wire.ends(broke.strip())
