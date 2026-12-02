@@ -13,5 +13,12 @@ export function useEmbeddingIndex() {
   return useQuery({
     queryKey: embeddingIndexQueryKey,
     queryFn: ({ signal }) => getEmbeddingIndex(signal),
+    refetchInterval: (query) => {
+      const stats = query.state.data?.stats
+      if (!stats) return false
+      return stats.pending_documents + stats.processing_documents > 0
+        ? 3000
+        : false
+    },
   })
 }

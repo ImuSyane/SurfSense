@@ -13,7 +13,8 @@ from modules.embedding.bundled import bundled_dir, is_bundled
 from modules.embedding.fp32_upcast import upcast
 from modules.embedding.pooling import pool
 from modules.embedding.precision import runs_at_fp32
-from modules.embedding.spec import EmbedderSpec
+from modules.embedding.remote import embed_remote_batch
+from modules.embedding.spec import EmbedderSpec, Source
 from shared.config import get_storage_settings
 
 log = logging.getLogger(__name__)
@@ -37,6 +38,9 @@ def model_dir(spec: EmbedderSpec) -> Path:
 
 def missing_files(spec: EmbedderSpec) -> list[str]:
     """Files the model still needs before anything can be embedded."""
+    if spec.source is Source.REMOTE:
+        return []
+    assert spec.weights is not None and spec.tokenizer is not None
     directory = model_dir(spec)
     return [
         pinned.path
@@ -51,10 +55,12 @@ def embed(spec: EmbedderSpec, texts: list[str], purpose: Purpose) -> list[list[f
     prefixed = [prefix + text for text in texts]
     vectors: list[list[float]] = []
     for start in range(0, len(prefixed), spec.batch):
-        last = start + spec.batch >= len(prefixed)
-        vectors.extend(
-            _embed_batch(spec, prefixed[start : start + spec.batch], shrink=last)
-        )
+        batch = prefixed[start : start + spec.batch]
+        if spec.source is Source.REMOTE:
+            vectors.extend(embed_remote_batch(spec, batch))
+        else:
+            last = start + spec.batch >= len(prefixed)
+            vectors.extend(_embed_batch(spec, batch, shrink=last))
 
     wrong = next((len(v) for v in vectors if len(v) != spec.dimension), None)
     if wrong is not None:
@@ -67,6 +73,8 @@ def embed(spec: EmbedderSpec, texts: list[str], purpose: Purpose) -> list[list[f
 
 def width(spec: EmbedderSpec, text: str) -> int:
     """How wide the model's vectors really are, whatever its spec says."""
+    if spec.source is Source.REMOTE:
+        return len(embed_remote_batch(spec, [text])[0])
     return len(_embed_batch(spec, [text], shrink=True)[0])
 
 

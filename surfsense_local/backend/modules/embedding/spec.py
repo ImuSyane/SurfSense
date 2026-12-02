@@ -6,7 +6,7 @@ change what an existing index's vectors are.
 
 from enum import StrEnum
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class Source(StrEnum):
@@ -46,15 +46,26 @@ class EmbedderSpec(BaseModel):
     source: Source
     identified: Identified
     repo: str = Field(min_length=1)
-    revision: str = Field(pattern=r"^[0-9a-f]{40}$")
-    weights: PinnedFile
-    tokenizer: PinnedFile
+    revision: str | None = Field(default=None, pattern=r"^[0-9a-f]{40}$")
+    weights: PinnedFile | None = None
+    tokenizer: PinnedFile | None = None
+    connection_id: int | None = None
+    model_id: str | None = None
     dimension: int = Field(gt=0)
-    pooling: Pooling
-    normalize: bool
+    pooling: Pooling = Pooling.IN_MODEL
+    normalize: bool = True
     query_prefix: str = ""
     document_prefix: str = ""
     max_tokens: int = Field(gt=0)
     semantic_weight: float = Field(gt=0, lt=1)
     # Passages embedded at once; the batch, not the weights, sets peak memory.
     batch: int = Field(default=32, gt=0)
+
+    @model_validator(mode="after")
+    def _source_fields(self) -> "EmbedderSpec":
+        if self.source is Source.REMOTE:
+            if self.connection_id is None or not self.model_id:
+                raise ValueError("remote embedder requires connection_id and model_id")
+        elif self.revision is None or self.weights is None or self.tokenizer is None:
+            raise ValueError("local embedder requires revision, weights and tokenizer")
+        return self

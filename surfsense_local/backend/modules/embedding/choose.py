@@ -6,13 +6,15 @@ from sqlalchemy.orm import Session
 from modules.embedding.active import active_index
 from modules.embedding.bundled import BGE
 from modules.embedding.lock import lock_index
+from modules.embedding.remote import probe_remote_embedder
 from modules.llm.catalog.local.dependencies import get_local_catalog
 from modules.llm.catalog.local.engines.onnxruntime.spec import spec_for
 from modules.llm.catalog.local.manifest import load_local_manifest
+from modules.llm.connections.router import allowed_connection
 
 
 def lock_chosen(session: Session, model_id: str | None) -> None:
-    """The curated embedder onboarding chose, or bge when it chose none.
+    """The curated or remote embedder onboarding chose, or bge when it chose none.
 
     Once locked, the same choice again is a no-op and any other is refused:
     changing the embedder is a re-embed, which is not built.
@@ -28,6 +30,25 @@ def lock_chosen(session: Session, model_id: str | None) -> None:
         return
     if chosen == BGE.id:
         lock_index(session, BGE)
+        return
+    if chosen.startswith("remote:"):
+        parts = chosen.split(":", 2)
+        if len(parts) != 3 or not parts[1].isdigit() or not parts[2].strip():
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                "remote embedding model must be remote:<connection_id>:<model_id>",
+            )
+        conn = allowed_connection(session, int(parts[1]))
+        try:
+            spec = probe_remote_embedder(
+                conn.base_url, conn.api_key, conn.id, parts[2].strip()
+            )
+        except Exception as error:
+            raise HTTPException(
+                status.HTTP_502_BAD_GATEWAY,
+                f"remote embedding probe failed: {error}",
+            ) from error
+        lock_index(session, spec)
         return
     picked = get_local_catalog().onnxruntime.installed_spec(chosen)
     if picked is not None:

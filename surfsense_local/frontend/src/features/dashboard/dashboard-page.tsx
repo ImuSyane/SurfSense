@@ -3,12 +3,14 @@ import { AgentApprovalsProvider } from "@/features/agent/agent-approvals"
 import { IN_CONTAINER } from "@/app/in-container"
 import {
   CircleAlertIcon,
+  EmbeddingIcon,
   LayoutGridIcon,
   PlusIcon,
   PlugIcon,
   Task01Icon,
   XIcon,
 } from "@/components/ui/icons"
+import { useEmbeddingIndex } from "@/features/embedding/use-embedding-index"
 
 import { FeatureBadge } from "@/components/feature-badge"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
@@ -343,6 +345,19 @@ function WorkspaceDashboard({
     onOpenModelSettings(section)
   )
   const openLicense = useStableCallback(() => onOpenLicense())
+  const embeddingIndex = useEmbeddingIndex()
+  const embeddingBadge = useMemo(() => {
+    const st = embeddingIndex.data?.stats
+    if (!st || st.total_documents === 0) return undefined
+    const inFlight = st.pending_documents + st.processing_documents
+    return (
+      <span className="rounded-full bg-muted px-1.5 py-0.5 text-[11px] tabular-nums text-muted-foreground">
+        {inFlight > 0
+          ? `${intl.formatNumber(st.ready_documents)}/${intl.formatNumber(st.total_documents)}`
+          : intl.formatNumber(st.indexed_vectors)}
+      </span>
+    )
+  }, [embeddingIndex.data?.stats])
   const sidebarActions = useMemo<SidebarNavAction[]>(
     () => [
       {
@@ -364,8 +379,18 @@ function WorkspaceDashboard({
         badge: <FeatureBadge stage="new" />,
         onClick: openJobs,
       },
+      {
+        key: "embedding",
+        label: intl.formatMessage({
+          id: "dashboard_sidebar_embedding_button",
+          defaultMessage: "Embedding",
+        }),
+        icon: EmbeddingIcon,
+        badge: embeddingBadge,
+        onClick: () => openModelSettings("embedding-model"),
+      },
     ],
-    [onOpenPlugins, openJobs]
+    [onOpenPlugins, openJobs, embeddingBadge, openModelSettings]
   )
   // The sidebar's callbacks keep one identity and call the latest chat.
   const sidebarNewChat = useStableCallback(() => startNewChat())
