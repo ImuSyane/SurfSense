@@ -9,13 +9,12 @@ from pydantic import BaseModel
 
 from api.dependencies import SessionDep, transact
 from modules.llm.activity import ModelBusyError
-from modules.llm.providers.protocols import TranscriptionUnavailableError
+from modules.llm.providers.protocols import Transcriber, TranscriptionUnavailableError
 from modules.llm.resolution import NoSpeechModelError
 from modules.llm.transcription import http_errors
 from modules.llm.transcription.dependencies import (
     DictationsDep,
     GateDep,
-    TranscriberDep,
 )
 from modules.llm.transcription.language_intent import AUTO
 from modules.llm.transcription.memory_admission import (
@@ -76,7 +75,7 @@ async def read_status(session: SessionDep) -> StatusRead:
             languages=[],
         )
     reason: Literal["transcription_unavailable"] | None = None
-    transcriber = transcriber_here()
+    transcriber = model.transcriber or transcriber_here()
     try:
         if transcriber is None:
             raise TranscriptionUnavailableError("this build has no audio.cpp")
@@ -92,6 +91,13 @@ async def read_status(session: SessionDep) -> StatusRead:
     )
 
 
+def _require_transcriber(model: SpeechModel) -> Transcriber:
+    transcriber = model.transcriber or transcriber_here()
+    if transcriber is None:
+        raise http_errors.transcription_unavailable("this build has no audio.cpp")
+    return transcriber
+
+
 @router.post(
     "/dictations", status_code=status.HTTP_201_CREATED, response_model=DictationRead
 )
@@ -99,11 +105,11 @@ async def open_dictation(
     session: SessionDep,
     gate: GateDep,
     dictations: DictationsDep,
-    transcriber: TranscriberDep,
 ) -> DictationRead:
     """Refused before the speaker says anything when memory is short; any
     other open dictation ends."""
     model = await _speech_model(session)
+    transcriber = _require_transcriber(model)
     try:
         loaded = await admit_transcription(
             transcriber, model.model_id, model.transcription.peak_mb
@@ -125,7 +131,6 @@ async def transcribe_phrase(
     session: SessionDep,
     gate: GateDep,
     dictations: DictationsDep,
-    transcriber: TranscriberDep,
 ) -> PhraseRead:
     _keep_open(dictations, dictation_id)
     clip = await uploaded_clip(audio)
@@ -138,6 +143,7 @@ async def transcribe_phrase(
         # Deleted since the mic was pressed: this dictation cannot go on.
         dictations.close(dictation_id)
         raise http_errors.needs_speech_model() from error
+    transcriber = _require_transcriber(model)
     try:
         async with gate.dictation_turn(model.model_id):
             await admit_transcription(

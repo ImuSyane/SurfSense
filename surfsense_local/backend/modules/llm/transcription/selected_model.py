@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from modules.llm.catalog.local.engines.audiocpp.manifest_fields import (
     TranscriptionDefaults,
 )
+from modules.llm.providers.protocols import Transcriber
 from modules.llm.resolution import resolve_speech_to_text
 from modules.llm.transcription.language_intent import language_intent
 
@@ -20,6 +21,7 @@ class SpeechModel:
     transcription: TranscriptionDefaults
     # `auto`, or a language the model is listed for.
     language_intent: str
+    transcriber: Transcriber | None = None
 
 
 def selected_speech_model(session: Session) -> SpeechModel:
@@ -30,4 +32,5 @@ def selected_speech_model(session: Session) -> SpeechModel:
         chosen.recogniser.model_id,
         transcription,
         language_intent(chosen.selection, transcription),
+        chosen.transcriber,
     )

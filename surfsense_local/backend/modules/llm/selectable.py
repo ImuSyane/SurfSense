@@ -4,9 +4,8 @@ from modules.llm.model_type import ModelType
 
 # Every type but the embedder, which belongs to the index rather than a selection.
 SLOTS = tuple(t for t in ModelType if t is not ModelType.EMBEDDING)
-# No remote speech client exists to call a recogniser, so only one on this
-# computer fills the slot.
-LOCAL_ONLY = frozenset({ModelType.SPEECH_TO_TEXT})
+# Remote OpenAI-compatible servers may serve /audio/transcriptions as well.
+LOCAL_ONLY: frozenset[ModelType] = frozenset()
 # What a connection, or a model nothing recognises, may fill.
 REMOTE_SLOTS = tuple(slot for slot in SLOTS if slot not in LOCAL_ONLY)
 

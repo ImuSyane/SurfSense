@@ -19,9 +19,9 @@ def test_a_model_nothing_recognises_is_never_offered_the_embedding_type() -> Non
     assert ModelType.TEXT_GEN in selectable_for((), known=False)
 
 
-def test_a_model_nothing_recognises_is_not_offered_speech_recognition() -> None:
-    """No remote speech client exists to call one, so unknown stops short of it."""
-    assert ModelType.SPEECH_TO_TEXT not in selectable_for((), known=False)
+def test_a_model_nothing_recognises_is_offered_remote_speech_recognition() -> None:
+    """OpenAI-compatible /audio/transcriptions endpoints fill speech_to_text too."""
+    assert ModelType.SPEECH_TO_TEXT in selectable_for((), known=False)
     assert ModelType.AUDIO_GEN in selectable_for((), known=False)
 
 

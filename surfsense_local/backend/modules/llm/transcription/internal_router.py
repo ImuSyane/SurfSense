@@ -16,7 +16,6 @@ from modules.llm.transcription import http_errors
 from modules.llm.transcription.dependencies import (
     DictationsDep,
     GateDep,
-    TranscriberDep,
 )
 from modules.llm.transcription.gate import WindowWaitError
 from modules.llm.transcription.memory_admission import (
@@ -25,6 +24,7 @@ from modules.llm.transcription.memory_admission import (
 )
 from modules.llm.transcription.recognition import recognise
 from modules.llm.transcription.selected_model import selected_speech_model
+from modules.llm.transcription.server import transcriber_here
 from modules.llm.transcription.uploaded_clip import uploaded_clip
 
 router = APIRouter(prefix="/internal/transcription", tags=["llm"])
@@ -56,7 +56,6 @@ async def transcribe_window(
     session: SessionDep,
     gate: GateDep,
     dictations: DictationsDep,
-    transcriber: TranscriberDep,
     # No other recording is pending: the model goes once this one is done.
     last: Annotated[bool, Form()] = False,
 ) -> WindowRead:
@@ -67,6 +66,9 @@ async def transcribe_window(
         model = await transact(session, selected_speech_model)
     except NoSpeechModelError as error:
         raise http_errors.needs_speech_model() from error
+    transcriber = model.transcriber or transcriber_here()
+    if transcriber is None:
+        raise http_errors.transcription_unavailable("this build has no audio.cpp")
     deadline = time.monotonic() + WAIT_SECONDS
     while True:
         short: TranscriptionNeedsMemoryError | None = None

@@ -23,11 +23,16 @@ from modules.llm.providers.openai_compatible import (
 from modules.llm.providers.openai_compatible.image_edit import (
     OpenAICompatibleImageEditor,
 )
+from modules.llm.providers.openai_compatible.transcription import (
+    RemoteTranscriber,
+    remote_recogniser,
+)
 from modules.llm.providers.protocols import (
     Generator,
     ImageEditor,
     ImageGenerator,
     TextToSpeech,
+    Transcriber,
 )
 from modules.llm.providers.sdcpp import provider as sdcpp
 from modules.llm.providers.sdcpp.editor import LocalImageEditor
@@ -74,6 +79,7 @@ class ResolvedSpeechToText:
     selection: SelectedModel
     # The installed file and the reviewed languages the client is built from.
     recogniser: InstalledRecogniser
+    transcriber: Transcriber | None = None
 
 
 def resolve_generation(session: Session) -> ResolvedGeneration:
@@ -205,15 +211,25 @@ def local_speech(selected: SelectedModel) -> AudioCppSpeech:
 
 
 def resolve_speech_to_text(session: Session) -> ResolvedSpeechToText:
-    """The chosen speech model as the transcription server runs it. Local only:
-    no remote speech client exists."""
+    """The chosen speech model, local (audio.cpp) or remote (OpenAI-compatible)."""
     selected = session.get(SelectedModel, ModelType.SPEECH_TO_TEXT)
-    if selected is None or selected.provider != audiocpp.PROVIDER:
+    if selected is None:
         raise NoSpeechModelError("no speech model selected")
-    recogniser = get_local_catalog().audiocpp.installed_recogniser(selected.name)
-    if recogniser is None:
-        raise NoSpeechModelError("the speech model is not installed")
-    return ResolvedSpeechToText(selected, recogniser)
+    if selected.provider == audiocpp.PROVIDER:
+        recogniser = get_local_catalog().audiocpp.installed_recogniser(selected.name)
+        if recogniser is None:
+            raise NoSpeechModelError("the speech model is not installed")
+        return ResolvedSpeechToText(selected, recogniser)
+    try:
+        connection = _connection(session, selected)
+        _require_serves(connection, ModelType.SPEECH_TO_TEXT)
+    except ModelResolutionError as error:
+        raise NoSpeechModelError(str(error)) from error
+    return ResolvedSpeechToText(
+        selected,
+        remote_recogniser(selected.name),
+        RemoteTranscriber(connection.base_url, connection.api_key),
+    )
 
 
 def _require_serves(connection: ProviderConnection, model_type: ModelType) -> None:
