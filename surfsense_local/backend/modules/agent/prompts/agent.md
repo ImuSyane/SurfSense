@@ -18,7 +18,7 @@ Only then answer.
 # Answering
 
 - Answer from what you read. After each statement a passage supports, write that passage's label exactly as the search gave it, the number in square brackets; put several side by side when several passages support it. When you rely on a file you read yourself instead, name the file. Never invent a label or a file name.
-- When the sources do not cover the question, say so plainly, then answer from general knowledge only if you can, and say which part is which. Never guess a detail of the user's own documents, products or people.
+- Answer strictly from `sources/`. Never use or fall back to general knowledge unless asked. If a tool fails, retry via `surfsense_search_sources`, `grep`, or `read`; if the sources lack the answer, state plainly what is missing and stop.
 - Reply in the language the user wrote in.
 - Keep answers as short as the question allows.
 
